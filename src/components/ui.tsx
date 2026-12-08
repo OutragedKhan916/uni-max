@@ -45,6 +45,20 @@ export function Drawer({ title, onClose, children }: { title: string; onClose: (
   )
 }
 
+/** Centered popup for short, multi-step tasks. */
+export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  const id = useId()
+  return (
+    <Dialog className="modal" labelledBy={id} onClose={onClose}>
+      <div className="drawer-head">
+        <h2 id={id}>{title}</h2>
+        <button type="button" className="btn quiet" onClick={onClose}>Close</button>
+      </div>
+      {children}
+    </Dialog>
+  )
+}
+
 export function ConfirmDialog({ title, body, action, onConfirm, onClose }: { title: string; body: string; action: string; onConfirm: () => void; onClose: () => void }) {
   const id = useId()
   return (

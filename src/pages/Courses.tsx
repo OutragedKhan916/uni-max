@@ -2,21 +2,13 @@ import { useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import CourseDrawer from '../components/CourseDrawer'
 import { download, EmptyState, Field, PageHeader, Pagination, toCsv, useSlashFocus } from '../components/ui'
-import { courseStats, formatGpa, formatPercent, gpa } from '../lib/gpa'
+import { courseStats, formatPercent, semesterRank } from '../lib/gpa'
 import { useStore } from '../lib/store'
 
 const SIZE = 15
-const SEASONS: Record<string, number> = { spring: 1, summer: 2, fall: 3 }
-const semesterRank = (s: string) => Number(s.match(/\d{4}/)?.[0] ?? 0) * 10 + (SEASONS[s.split(' ')[0].toLowerCase()] ?? 0)
-const SCENARIOS = [
-  ['current', 'Current scores hold'],
-  ['best', 'Full marks on the rest'],
-  ['worst', 'Zero on the rest'],
-] as const
-
 export default function Courses() {
   const { data } = useStore()
-  const { scale, priorGpa, priorCredits, currentSemester } = data.settings
+  const { scale } = data.settings
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const [query, setQuery] = useState('')
@@ -34,10 +26,6 @@ export default function Courses() {
   const current = Math.min(page, pages)
   const reset = () => { setQuery(''); setSemester(''); setPage(1) }
 
-  const target = semester || currentSemester
-  const inTerm = data.courses.filter((c) => c.semester === target)
-  const prior = { gpa: priorGpa, credits: priorCredits }
-
   const exportCsv = () =>
     download('uni-max-grades.csv', toCsv([
       ['Course', 'Name', 'Semester', 'Credits', 'Current %', 'Current grade', 'Best grade', 'Worst grade'],
@@ -49,27 +37,9 @@ export default function Courses() {
 
   return (
     <>
-      <PageHeader title="Courses" description="Grades per course, with your semester and cumulative GPA.">
+      <PageHeader title="Courses" description="Your courses and their grades. Open GPA for semester and overall results.">
         <button className="btn primary" onClick={() => setParams({ new: '' })}>Add course</button>
       </PageHeader>
-
-      <section className="panel gpa" aria-labelledby="gpa-title">
-        <h2 id="gpa-title">GPA projection</h2>
-        <div className="table-scroll">
-          <table>
-            <thead><tr><th scope="col">Scenario</th><th scope="col">{target}</th><th scope="col">Cumulative</th></tr></thead>
-            <tbody>
-              {SCENARIOS.map(([scenario, label]) => (
-                <tr key={scenario}>
-                  <th scope="row">{label}</th>
-                  <td className="num">{formatGpa(gpa(inTerm, scale, scenario).gpa)}</td>
-                  <td className="num">{formatGpa(gpa(data.courses, scale, scenario, prior).gpa)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
 
       <div className="toolbar" ref={search}>
         <Field label="Search courses" type="search" value={query} onChange={(v) => { setQuery(v); setPage(1) }} placeholder="Press / to search" />
@@ -130,7 +100,7 @@ export default function Courses() {
       </section>
       <Pagination page={current} pages={pages} onPage={setPage} />
 
-      {params.has('new') && <CourseDrawer onClose={() => setParams({}, { replace: true })} />}
+      {params.has('new') && <CourseDrawer semester={semester || undefined} onClose={() => setParams({}, { replace: true })} />}
     </>
   )
 }

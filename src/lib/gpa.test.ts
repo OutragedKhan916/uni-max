@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { courseStats, DEFAULT_SCALE as scale, gpa, gradeFor } from './gpa'
+import { courseStats, DEFAULT_SCALE as scale, gpa, gradeFor, semesterProgress, semesterRank } from './gpa'
 import type { Assessment, Course } from './types'
 
 const a = (weight: number, score: number | null): Assessment => ({ id: `${weight}-${score}`, name: 'x', weight, score })
 const course = (assessments: Assessment[], extra: Partial<Course> = {}): Course => ({
   id: 'c', code: 'C', name: 'C', credits: 3, semester: 'Fall 2026', instructor: '', room: '',
-  schedule: '', notes: '', finalLetter: '', assessments, ...extra,
+  schedule: '', notes: '', finalLetter: '', basis: 'percent', totalPoints: 100, scheme: [], assessments, ...extra,
 })
 
 describe('gradeFor', () => {
@@ -43,6 +43,22 @@ describe('courseStats', () => {
   })
 })
 
+describe('per-course schemes', () => {
+  const points = (extra: Partial<Course> = {}) => course([a(100, 80), a(100, null)], { basis: 'points', totalPoints: 500, ...extra })
+  it('grades points-based courses against point cutoffs', () => {
+    const s = courseStats(points({ scheme: [{ letter: 'A', min: 450, points: 4 }, { letter: 'B', min: 350, points: 3 }, { letter: 'F', min: 0, points: 0 }] }), scale)
+    assert.equal(s.current?.percent, 80)
+    assert.equal(s.current?.letter, 'B')
+    assert.equal(s.best?.letter, 'A')
+    assert.equal(s.worst?.letter, 'F')
+    assert.equal(s.gradedWeight, 20)
+  })
+  it('skips grades that are turned off', () => {
+    const scheme = [{ letter: 'A', min: 90, points: 4, off: true }, { letter: 'B', min: 80, points: 3 }, { letter: 'F', min: 0, points: 0 }]
+    assert.equal(courseStats(course([a(100, 95)], { scheme }), scale).current?.letter, 'B')
+  })
+})
+
 describe('gpa', () => {
   const courses = [
     course([], { finalLetter: 'A', credits: 3 }),
@@ -61,5 +77,32 @@ describe('gpa', () => {
   })
   it('returns null with no credits', () => {
     assert.equal(gpa([], scale, 'current').gpa, null)
+  })
+})
+
+describe('semesterProgress', () => {
+  const courses = [
+    course([], { semester: 'Spring 2026', finalLetter: 'A', credits: 3 }),
+    course([], { semester: 'Fall 2026', finalLetter: 'B', credits: 3 }),
+    course([], { semester: 'Fall 2026', credits: 3 }),
+    course([], { semester: 'Spring 2027', finalLetter: 'F', credits: 3 }),
+  ]
+  const p = semesterProgress(courses, scale, 'Fall 2026', { gpa: 3, credits: 6 })
+
+  it('orders semesters by year, then season', () => {
+    assert.ok(semesterRank('Spring 2026') < semesterRank('Summer 2026'))
+    assert.ok(semesterRank('Fall 2026') < semesterRank('Spring 2027'))
+  })
+  it('counts only earlier semesters as "before"', () => {
+    assert.deepEqual(p.before, { gpa: (18 + 12) / 9, credits: 9 })
+  })
+  it('keeps the semester GPA separate from the cumulative GPA', () => {
+    assert.deepEqual(p.term, { current: 3, best: 3.5, worst: 1.5 })
+  })
+  it('projects the cumulative GPA after the semester', () => {
+    assert.equal(p.after.credits, 15)
+    assert.equal(p.after.current, (30 + 9) / 12)
+    assert.equal(p.after.best, (30 + 21) / 15)
+    assert.equal(p.after.worst, (30 + 9) / 15)
   })
 })

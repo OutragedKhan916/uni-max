@@ -12,6 +12,12 @@ export type Course = {
   notes: string
   /** Official letter grade. When set it overrides the calculated grade. */
   finalLetter: string
+  /** 'percent': items have a % weight and a % score. 'points': items have points possible and points earned. */
+  basis: 'percent' | 'points'
+  /** Total points in the course; only used when basis is 'points'. */
+  totalPoints: number
+  /** This course's own grading scheme, in the course's units. Empty means use the global scale. */
+  scheme: Grade[]
   assessments: Assessment[]
 }
 
@@ -30,7 +36,8 @@ export type Task = {
   eventId?: string
 }
 
-export type Grade = { letter: string; min: number; points: number }
+/** `min` is a percent, or points when the course is points-based. `off` removes the grade from the scheme. */
+export type Grade = { letter: string; min: number; points: number; off?: boolean }
 
 export type Settings = {
   currentSemester: string

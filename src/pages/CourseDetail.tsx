@@ -89,6 +89,7 @@ export default function CourseDetail() {
 function Grades({ course }: { course: Course }) {
   const { data, update } = useStore()
   const stats = courseStats(course, data.settings.scale)
+  const pts = course.basis === 'points'
   const [drawer, setDrawer] = useState<{ item?: Assessment } | null>(null)
   const save: Save = (change) =>
     update((d) => ({ ...d, courses: d.courses.map((c) => (c.id === course.id ? { ...c, assessments: change(c.assessments) } : c)) }))
@@ -115,14 +116,14 @@ function Grades({ course }: { course: Course }) {
         <div className="table-scroll">
           <table>
             <caption className="sr-only">Graded items</caption>
-            <thead><tr><th scope="col">Item</th><th scope="col">Weight</th><th scope="col">Score (%)</th></tr></thead>
+            <thead><tr><th scope="col">Item</th><th scope="col">{pts ? 'Points possible' : 'Weight'}</th><th scope="col">{pts ? 'Points earned' : 'Score (%)'}</th></tr></thead>
             <tbody>
               {course.assessments.map((a) => (
                 <tr key={a.id}>
                   <td className="primary-cell"><button className="row-link" onClick={() => setDrawer({ item: a })}>{a.name}</button></td>
-                  <td className="num">{a.weight}%</td>
+                  <td className="num">{a.weight}{pts ? '' : '%'}</td>
                   <td>
-                    <ScoreInput key={`${a.id}:${a.score}`} item={a} onSave={(score) => save((list) => upsert(list, { ...a, score }))} />
+                    <ScoreInput key={`${a.id}:${a.score}`} item={a} points={pts} onSave={(score) => save((list) => upsert(list, { ...a, score }))} />
                   </td>
                 </tr>
               ))}
@@ -150,7 +151,7 @@ const parseScore = (text: string): number | null | undefined => {
 }
 
 /** In-place score edit: Enter or leaving the field saves, Escape restores. */
-function ScoreInput({ item, onSave }: { item: Assessment; onSave: (score: number | null) => void }) {
+function ScoreInput({ item, points, onSave }: { item: Assessment; points: boolean; onSave: (score: number | null) => void }) {
   const original = item.score === null ? '' : String(item.score)
   const [text, setText] = useState(original)
   const [invalid, setInvalid] = useState(false)
@@ -166,7 +167,7 @@ function ScoreInput({ item, onSave }: { item: Assessment; onSave: (score: number
   return (
     <div className="score">
       <input
-        value={text} inputMode="decimal" placeholder="—" aria-label={`Score for ${item.name}, percent`}
+        value={text} inputMode="decimal" placeholder="—" aria-label={`Score for ${item.name}, ${points ? 'points' : 'percent'}`}
         aria-invalid={invalid || undefined} onChange={(e) => { setText(e.target.value); setInvalid(false) }}
         onFocus={() => setInvalid(false)} onBlur={commit} onKeyDown={onKey}
       />
@@ -181,11 +182,13 @@ function ItemDrawer({ course, item, save, onClose }: { course: Course; item?: As
   })
   const [submitted, setSubmitted] = useState(false)
   const [confirming, setConfirming] = useState(false)
+  const pts = course.basis === 'points'
+  const maxWeight = pts ? course.totalPoints : 100
   const weight = Number(form.weight)
   const score = parseScore(form.score)
   const errors = {
     name: form.name.trim() ? '' : 'Enter a name, such as Midterm.',
-    weight: form.weight.trim() && weight >= 0 && weight <= 100 ? '' : 'Enter a weight from 0 to 100.',
+    weight: form.weight.trim() && weight >= 0 && weight <= maxWeight ? '' : `Enter ${pts ? 'the points possible' : 'a weight'} from 0 to ${maxWeight}.`,
     score: score === undefined ? 'Enter a score from 0 to 200, or leave it empty.' : '',
   }
   const discard = () => { clear(); onClose() }
@@ -200,8 +203,8 @@ function ItemDrawer({ course, item, save, onClose }: { course: Course; item?: As
     <Drawer title={item ? 'Edit graded item' : 'Add graded item'} onClose={onClose}>
       <form onSubmit={submit} noValidate>
         <div data-invalid={Boolean(errors.name)}><Field label="Name" autoFocus value={form.name} onChange={(name) => set({ name })} error={errors.name} submitted={submitted} /></div>
-        <div data-invalid={Boolean(errors.weight)}><Field label="Weight (% of course)" type="number" value={form.weight} onChange={(w) => set({ weight: w })} error={errors.weight} submitted={submitted} /></div>
-        <div data-invalid={Boolean(errors.score)}><Field label="Score (%)" optional type="number" help="Leave empty until it is graded." value={form.score} onChange={(s) => set({ score: s })} error={errors.score} submitted={submitted} /></div>
+        <div data-invalid={Boolean(errors.weight)}><Field label={pts ? `Points possible (course total ${course.totalPoints})` : 'Weight (% of course)'} type="number" value={form.weight} onChange={(w) => set({ weight: w })} error={errors.weight} submitted={submitted} /></div>
+        <div data-invalid={Boolean(errors.score)}><Field label={pts ? 'Points earned' : 'Score (%)'} optional type="number" help="Leave empty until it is graded." value={form.score} onChange={(s) => set({ score: s })} error={errors.score} submitted={submitted} /></div>
         <div className="actions end">
           <button type="button" className="btn" onClick={discard}>Discard changes</button>
           <button type="submit" className="btn primary">Save item</button>

@@ -9,15 +9,16 @@ Tokens live at the top of [src/styles.css](src/styles.css). Shared components li
 | Surfaces | `--bg`, `--surface`, `--surface-2` | Canvas, panels, table headers and hover |
 | Text | `--text`, `--muted` | Primary and supporting text |
 | Lines | `--line`, `--control-line` | Panel hairlines, control borders |
-| Accent | `--accent`, `--accent-strong`, `--accent-soft` | Actions, links, focus, selection, tasks |
+| Accent | `--accent`, `--accent-strong`, `--accent-soft`, `--accent-text` | Actions, links, focus, selection, tasks |
 | Danger | `--danger`, `--danger-soft` | Errors, overdue, destructive actions |
+| GPA | `--accent`, `--accent-text`, `--hatch` | GPA page and the course bar reuse the accent; `--hatch` is the striped plot fill |
 | Event | `--event`, `--event-soft` | Google events only (also rounded, so colour is not the only cue) |
 | Type | 16 / 14 / 12 px; weights 400, 500, 600 | Body, secondary, meta |
 | Spacing | Multiples of 4 and 8 px | |
 | Radius | `--radius` 8 px, `--radius-small` 4 px | |
 | Motion | `--fast` 150 ms, `--enter` 200 ms | Dialog and drawer entry only |
 
-Light and dark values follow the system setting.
+Light and dark are set by `data-theme` on the root. The first visit follows the system setting; the sidebar button switches and remembers the choice.
 
 ## Components
 
@@ -37,6 +38,7 @@ Light and dark values follow the system setting.
 | Route | Pattern |
 | --- | --- |
 | Today | Dashboard (read-only) |
+| GPA | `--accent`, `--accent-text`, `--hatch` | GPA page and the course bar reuse the accent; `--hatch` is the striped plot fill |
 | Tasks, Courses | List |
 | Course | Detail with Grades, Homework and Details tabs |
 | Calendar | Month calendar |

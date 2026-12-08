@@ -49,6 +49,11 @@ export function parseData(input: unknown): Data {
       schedule: str(c.schedule),
       notes: str(c.notes),
       finalLetter: str(c.finalLetter),
+      basis: c.basis === 'points' ? 'points' : 'percent',
+      totalPoints: num(c.totalPoints, 100),
+      scheme: (Array.isArray(c.scheme) ? c.scheme : []).map(obj)
+        .map((g) => ({ letter: str(g.letter), min: num(g.min), points: num(g.points), ...(g.off === true ? { off: true } : {}) }))
+        .filter((g) => g.letter),
       assessments: (Array.isArray(c.assessments) ? c.assessments : []).map(obj).map((a) => ({
         id: str(a.id) || newId(),
         name: str(a.name),

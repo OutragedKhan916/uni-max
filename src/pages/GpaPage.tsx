@@ -1,0 +1,186 @@
+import { useState, type FormEvent } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
+import CourseDrawer from '../components/CourseDrawer'
+import { Drawer, EmptyState, Field, focusFirstError, useDraft } from '../components/ui'
+import { courseStats, formatGpa, semesterProgress, semesterRank, type Outcome } from '../lib/gpa'
+import { useStore } from '../lib/store'
+import type { Course } from '../lib/types'
+
+/** Three decimals, dropping trailing zeros down to one: 3.7, 3.617 */
+const precise = (value: number | null) => (value === null ? '—' : value.toFixed(3).replace(/0{1,2}$/, ''))
+
+export default function GpaPage() {
+  const { data } = useStore()
+  const { scale, priorGpa, priorCredits, currentSemester } = data.settings
+  const [params, setParams] = useSearchParams()
+  const [adding, setAdding] = useState(false)
+  const [editing, setEditing] = useState(false)
+  const semester = params.get('semester') || currentSemester
+  const semesters = [...new Set([currentSemester, semester, ...data.courses.map((c) => c.semester)])]
+    .sort((a, b) => semesterRank(b) - semesterRank(a))
+  const progress = semesterProgress(data.courses, scale, semester, { gpa: priorGpa, credits: priorCredits })
+  const max = Math.max(1, ...scale.map((g) => g.points))
+  const courses = [...progress.courses]
+
+  return (
+    <>
+      <div className="gpa-title">
+        <h1>GPA progress</h1>
+        <details>
+          <summary>How to read this</summary>
+          <p className="muted small">
+            Current uses the scores you have so far. Best case assumes full marks on everything left, and worst case assumes zero.
+            The line under a course shows how much of it is graded. A warning sign means its letter can still change.
+          </p>
+        </details>
+        {semesters.length > 1 && (
+          <Field label="Semester" value={semester} options={semesters.map((s): [string, string] => [s, s])}
+            onChange={(s) => setParams(s === currentSemester ? {} : { semester: s }, { replace: true })} />
+        )}
+      </div>
+
+      <div className="progress">
+        <section className="progress-column" aria-labelledby="term-title">
+          <h2 id="term-title" className="band-head">{semester}</h2>
+          {courses.length ? (
+            <>
+              <ul className="course-rows">
+                {courses.map((c) => <li key={c.id}><CourseRow course={c} /></li>)}
+              </ul>
+              <div className="actions"><button className="btn" onClick={() => setAdding(true)}>Add course</button></div>
+            </>
+          ) : (
+            <div className="panel">
+              <EmptyState title={`No courses in ${semester}`} body="Add your courses and their credit hours to see your GPA move.">
+                <button className="btn primary" onClick={() => setAdding(true)}>Add course</button>
+              </EmptyState>
+            </div>
+          )}
+        </section>
+
+        <div className="gauges">
+          <Gauge label="Semester" max={max} {...progress.term} />
+          <Gauge label="Overall" max={max} {...progress.after} />
+        </div>
+
+        <section className="progress-column" aria-labelledby="overall-title">
+          <h2 id="overall-title" className="band-head">Overall</h2>
+          <div className="stat-wrap">
+            <div className="panel stat-card">
+              <h3>Before<br />{semester}</h3>
+              <div><span className="value">{progress.before.credits}</span><span className="caption">Hours</span></div>
+              <div><span className="value">{precise(progress.before.gpa)}</span><span className="caption">GPA</span></div>
+            </div>
+            <button className="btn quiet" onClick={() => setEditing(true)}>Edit earlier results</button>
+          </div>
+          <div className="panel stat-card after">
+            <h3>After<br />{semester}</h3>
+            <div><span className="value">{progress.after.credits}</span><span className="caption">Hours</span></div>
+            <div><span className="value">{precise(progress.after.current)}</span><span className="caption">Current</span></div>
+            <div className="range">
+              <span className="value">{precise(progress.after.best)}</span>
+              <span className="caption">Best to worst</span>
+              <span className="value">{precise(progress.after.worst)}</span>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      {adding && <CourseDrawer semester={semester} onClose={() => setAdding(false)} />}
+      {editing && <EarlierDrawer onClose={() => setEditing(false)} />}
+    </>
+  )
+}
+
+function Letter({ outcome, label }: { outcome: Outcome; label: string }) {
+  const letter = outcome?.letter ?? '—'
+  const [, base, sign] = letter.match(/^(.+?)([+-]?)$/) ?? [letter, letter, '']
+  return (
+    <span>
+      <span className="big">{base}{sign && <sup>{sign === '-' ? '−' : sign}</sup>}</span>
+      <span className="caption">{label}</span>
+    </span>
+  )
+}
+
+function CourseRow({ course }: { course: Course }) {
+  const { data } = useStore()
+  const stats = courseStats(course, data.settings.scale)
+  const settled = stats.best?.letter === stats.worst?.letter
+  const graded = course.finalLetter ? 100 : Math.min(100, stats.gradedWeight)
+  return (
+    <Link className="panel course-row" to={`/courses/${encodeURIComponent(course.id)}`}>
+      <span className="code big">{course.code}</span>
+      <span><span className="big">{course.credits}</span><span className="caption">Hours</span></span>
+      <Letter outcome={stats.current} label="Current" />
+      <Letter outcome={stats.best} label="Best case" />
+      <Letter outcome={stats.worst} label="Worst case" />
+      <span className="state">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+          {settled ? <path d="M4 13l5 5L20 6" /> : <path d="M12 4l9 16H3zM12 10v4M12 17v.5" />}
+        </svg>
+        <span className="sr-only">{settled ? 'Letter grade is settled' : 'Letter grade can still change'}</span>
+      </span>
+      <span className="graded" style={{ width: `${graded}%` }}><span className="sr-only">{graded}% graded</span></span>
+    </Link>
+  )
+}
+
+function Gauge({ label, max, current, best, worst }: { label: string; max: number; current: number | null; best: number | null; worst: number | null }) {
+  const at = (value: number) => `${(Math.min(max, Math.max(0, value)) / max) * 100}%`
+  const ticks = Array.from({ length: Math.floor(max * 2) }, (_, i) => (i + 1) / 2)
+  return (
+    <figure className="gauge">
+      <div className="gauge-frame">
+        <h2>{label}</h2>
+        <div className="gauge-plot" aria-hidden="true">
+          {best !== null && worst !== null && (
+            <div className="gauge-band" style={{ bottom: at(worst), height: `calc(${at(best)} - ${at(worst)})` }} />
+          )}
+          {ticks.map((t) => <div key={t} className="gauge-tick" style={{ bottom: `calc(${at(t)} - 20px)`, height: 20 }}>{t.toFixed(1)}</div>)}
+          {current !== null && <div className="gauge-mark" style={{ bottom: at(current) }}><span>{formatGpa(current)}</span></div>}
+        </div>
+      </div>
+      <figcaption>
+        <span className="sr-only">{label} GPA: current {formatGpa(current)}. </span>
+        Best {formatGpa(best)}<br />Worst {formatGpa(worst)}
+      </figcaption>
+    </figure>
+  )
+}
+
+/** GPA and credits earned in courses that are not tracked in the app. */
+function EarlierDrawer({ onClose }: { onClose: () => void }) {
+  const { data, update } = useStore()
+  const { priorGpa, priorCredits, scale } = data.settings
+  const [form, set, clear] = useDraft(`earlier:${priorGpa}:${priorCredits}`, { gpa: String(priorGpa), credits: String(priorCredits) })
+  const [submitted, setSubmitted] = useState(false)
+  const g = Number(form.gpa)
+  const c = Number(form.credits)
+  const max = Math.max(...scale.map((x) => x.points))
+  const errors = {
+    gpa: form.gpa.trim() && g >= 0 && g <= max ? '' : `Enter a GPA from 0 to ${max}.`,
+    credits: form.credits.trim() && c >= 0 && c <= 1000 ? '' : 'Enter credit hours from 0 to 1000.',
+  }
+  const discard = () => { clear(); onClose() }
+  const submit = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault()
+    setSubmitted(true)
+    if (errors.gpa || errors.credits) return focusFirstError(e.currentTarget)
+    update((d) => ({ ...d, settings: { ...d.settings, priorGpa: g, priorCredits: c } }))
+    discard()
+  }
+  return (
+    <Drawer title="Edit earlier results" onClose={onClose}>
+      <p className="muted">Enter totals only for courses you have not added here. Earlier courses that you did add are counted automatically.</p>
+      <form onSubmit={submit} noValidate>
+        <div data-invalid={Boolean(errors.credits)}><Field label="Credit hours" type="number" autoFocus value={form.credits} onChange={(v) => set({ credits: v })} error={errors.credits} submitted={submitted} /></div>
+        <div data-invalid={Boolean(errors.gpa)}><Field label="Cumulative GPA" type="number" value={form.gpa} onChange={(v) => set({ gpa: v })} error={errors.gpa} submitted={submitted} /></div>
+        <div className="actions end">
+          <button type="button" className="btn" onClick={discard}>Discard changes</button>
+          <button type="submit" className="btn primary">Save results</button>
+        </div>
+      </form>
+    </Drawer>
+  )
+}

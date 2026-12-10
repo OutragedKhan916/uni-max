@@ -1,4 +1,13 @@
-export type Assessment = { id: string; name: string; weight: number; score: number | null }
+export type Assessment = {
+  id: string
+  name: string
+  weight: number
+  score: number | null
+  /** Set for a category (e.g. 10 quizzes): each grade as a percent, null until graded. `score` is then unused. */
+  items?: (number | null)[]
+  /** How many of the lowest grades in a category do not count. */
+  drop?: number
+}
 
 export type Course = {
   id: string
@@ -19,6 +28,8 @@ export type Course = {
   /** This course's own grading scheme, in the course's units. Empty means use the global scale. */
   scheme: Grade[]
   assessments: Assessment[]
+  /** Extra credit added to the course grade, in percent or points to match `basis`. */
+  bonus?: number
 }
 
 export type TaskKind = 'todo' | 'homework'
@@ -43,8 +54,12 @@ export type Settings = {
   currentSemester: string
   priorGpa: number
   priorCredits: number
+  /** Credit hours transferred in: they count as hours earned but not toward GPA. */
+  transferCredits?: number
   scale: Grade[]
   googleClientId: string
+  /** Semesters added by hand, so one with no courses yet still shows up. */
+  semesters?: string[]
 }
 
 export type Data = { version: 1; courses: Course[]; tasks: Task[]; settings: Settings }

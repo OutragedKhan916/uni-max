@@ -1,12 +1,12 @@
 import { useRef, useState, type ChangeEvent, type FormEvent } from 'react'
+import SemestersSection from '../components/SemestersSection'
 import { ConfirmDialog, download, Field, focusFirstError, PageHeader, useDraft } from '../components/ui'
 import { todayKey } from '../lib/date'
 import { useGoogle } from '../lib/google'
-import { DEFAULT_SCALE } from '../lib/gpa'
 import { emptyData, parseData, useStore } from '../lib/store'
-import type { Data, Grade } from '../lib/types'
+import type { Data } from '../lib/types'
 
-const SECTIONS = [['gpa', 'GPA'], ['scale', 'Grading scale'], ['google', 'Google Calendar'], ['data', 'Your data']]
+const SECTIONS = [['semesters', 'Semesters'], ['gpa', 'Earlier credits'], ['google', 'Google Calendar'], ['data', 'Your data']]
 const jump = (id: string) => document.getElementById(id)?.scrollIntoView({ block: 'start' })
 
 export default function SettingsPage() {
@@ -14,14 +14,14 @@ export default function SettingsPage() {
   const [revision, setRevision] = useState(0)
   return (
     <>
-      <PageHeader title="Settings" description="GPA details, grading scale, Google Calendar and backups." />
+      <PageHeader title="Settings" description="Semesters, earlier credits, Google Calendar and backups." />
       <div className="settings">
         <nav aria-label="Settings sections">
           {SECTIONS.map(([id, label]) => <button key={id} onClick={() => jump(id)}>{label}</button>)}
         </nav>
         <div className="settings-body">
+          <SemestersSection />
           <GpaForm key={`gpa${revision}`} />
-          <ScaleForm key={`scale${revision}`} />
           <GoogleForm key={`google${revision}`} />
           <DataSection onReplace={() => setRevision((r) => r + 1)} />
         </div>
@@ -35,87 +35,36 @@ const SavedNote = ({ saved }: { saved: boolean }) => <span className="muted smal
 function GpaForm() {
   const { data, update } = useStore()
   const s = data.settings
-  const [form, set, clear] = useDraft('settings:gpa', { semester: s.currentSemester, priorGpa: String(s.priorGpa), priorCredits: String(s.priorCredits) })
+  const [form, set, clear] = useDraft('settings:earlier', { priorGpa: String(s.priorGpa), priorCredits: String(s.priorCredits), transfer: String(s.transferCredits ?? 0) })
   const [submitted, setSubmitted] = useState(false)
   const [saved, setSaved] = useState(false)
   const g = Number(form.priorGpa || 0)
   const c = Number(form.priorCredits || 0)
+  const t = Number(form.transfer || 0)
   const max = Math.max(...s.scale.map((x) => x.points))
   const errors = {
-    semester: form.semester.trim() ? '' : 'Enter a semester, such as Fall 2026.',
     priorGpa: g >= 0 && g <= max ? '' : `Enter a GPA from 0 to ${max}.`,
     priorCredits: c >= 0 && c <= 1000 ? '' : 'Enter credits from 0 to 1000.',
+    transfer: t >= 0 && t <= 1000 ? '' : 'Enter credits from 0 to 1000.',
   }
   const change = (patch: Partial<typeof form>) => { setSaved(false); set(patch) }
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
     setSubmitted(true)
     if (Object.values(errors).some(Boolean)) return focusFirstError(e.currentTarget)
-    update((d) => ({ ...d, settings: { ...d.settings, currentSemester: form.semester.trim(), priorGpa: g, priorCredits: c } }))
+    update((d) => ({ ...d, settings: { ...d.settings, priorGpa: g, priorCredits: c, transferCredits: t } }))
     clear()
     setSaved(true)
   }
   return (
     <section id="gpa" className="panel section">
-      <h2>GPA</h2>
-      <p className="muted">Enter earlier results only for courses you will not add here, so nothing counts twice.</p>
+      <h2>Earlier credits</h2>
+      <p className="muted">Add what you earned before using uni-max. Leave out courses you add here, so nothing counts twice.</p>
       <form onSubmit={submit} noValidate>
-        <div data-invalid={Boolean(errors.semester)}><Field label="Current semester" value={form.semester} onChange={(v) => change({ semester: v })} error={errors.semester} submitted={submitted} /></div>
-        <div data-invalid={Boolean(errors.priorGpa)}><Field label="Earlier cumulative GPA" type="number" value={form.priorGpa} onChange={(v) => change({ priorGpa: v })} error={errors.priorGpa} submitted={submitted} /></div>
-        <div data-invalid={Boolean(errors.priorCredits)}><Field label="Earlier graded credits" type="number" value={form.priorCredits} onChange={(v) => change({ priorCredits: v })} error={errors.priorCredits} submitted={submitted} /></div>
-        <div className="actions"><button className="btn primary">Save GPA settings</button><SavedNote saved={saved} /></div>
-      </form>
-    </section>
-  )
-}
-
-const toRows = (scale: Grade[]) => scale.map((g) => ({ letter: g.letter, min: String(g.min), points: String(g.points) }))
-
-function ScaleForm() {
-  const { data, update } = useStore()
-  const [rows, setRows] = useState(() => toRows(data.settings.scale))
-  const [message, setMessage] = useState({ text: '', error: false })
-  const set = (i: number, key: 'min' | 'points', value: string) => {
-    setMessage({ text: '', error: false })
-    setRows(rows.map((r, j) => (j === i ? { ...r, [key]: value } : r)))
-  }
-  const submit = (e: FormEvent) => {
-    e.preventDefault()
-    const scale = rows.map((r) => ({ letter: r.letter, min: r.min.trim() ? Number(r.min) : NaN, points: r.points.trim() ? Number(r.points) : NaN }))
-    const ok =
-      scale.every((g, i) => g.min >= 0 && g.min <= 100 && g.points >= 0 && g.points <= 10 && (i === 0 || g.min < scale[i - 1].min)) &&
-      scale[scale.length - 1].min === 0
-    if (!ok) {
-      setMessage({ text: 'The scale was not saved. Cutoffs must go down row by row and end at 0, and every box needs a number.', error: true })
-      return
-    }
-    update((d) => ({ ...d, settings: { ...d.settings, scale } }))
-    setMessage({ text: 'Saved', error: false })
-  }
-  return (
-    <section id="scale" className="panel section">
-      <h2>Grading scale</h2>
-      <p className="muted">Check these cutoffs and points against your university and syllabus.</p>
-      <form onSubmit={submit} noValidate>
-        <div className="table-scroll">
-          <table>
-            <thead><tr><th scope="col">Letter</th><th scope="col">Minimum %</th><th scope="col">GPA points</th></tr></thead>
-            <tbody>
-              {rows.map((r, i) => (
-                <tr key={r.letter}>
-                  <th scope="row">{r.letter}</th>
-                  <td><input inputMode="decimal" aria-label={`Minimum percent for ${r.letter}`} value={r.min} onChange={(e) => set(i, 'min', e.target.value)} /></td>
-                  <td><input inputMode="decimal" aria-label={`GPA points for ${r.letter}`} value={r.points} onChange={(e) => set(i, 'points', e.target.value)} /></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <div className="actions">
-          <button className="btn primary">Save grading scale</button>
-          <button type="button" className="btn" onClick={() => { setRows(toRows(DEFAULT_SCALE)); setMessage({ text: 'Defaults filled in. Save to apply them.', error: false }) }}>Restore defaults</button>
-        </div>
-        <p className={message.error ? 'field-error' : 'muted small'} role="status">{message.text}</p>
+        <div data-invalid={Boolean(errors.priorGpa)}><Field label="GPA before uni-max" type="number" value={form.priorGpa} onChange={(v) => change({ priorGpa: v })} error={errors.priorGpa} submitted={submitted} /></div>
+        <div data-invalid={Boolean(errors.priorCredits)}><Field label="Credit hours in that GPA" type="number" value={form.priorCredits} onChange={(v) => change({ priorCredits: v })} error={errors.priorCredits} submitted={submitted} /></div>
+        <div data-invalid={Boolean(errors.transfer)}><Field label="Transfer credit hours" type="number" help="Count toward your total hours but not your GPA." value={form.transfer} onChange={(v) => change({ transfer: v })} error={errors.transfer} submitted={submitted} /></div>
+        <div className="actions"><button className="btn primary">Save earlier credits</button><SavedNote saved={saved} /></div>
       </form>
     </section>
   )

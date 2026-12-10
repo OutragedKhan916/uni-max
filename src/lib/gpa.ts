@@ -1,4 +1,4 @@
-import type { Course, Grade } from './types'
+import type { Assessment, Course, Grade } from './types'
 
 export type Scenario = 'current' | 'best' | 'worst'
 
@@ -46,6 +46,37 @@ export function courseScale(course: Course, fallback: Grade[]): Grade[] {
 
 export type Outcome = { percent: number | null; letter: string; points: number } | null
 
+const sum = (list: number[]) => list.reduce((s, n) => s + n, 0)
+
+/** Average of a category's graded items after dropping the lowest ones (at least one always counts). */
+export function categoryAverage(items: (number | null)[], drop = 0): number | null {
+  const scores = items.filter((n): n is number => n !== null).sort((a, b) => b - a)
+  if (!scores.length) return null
+  const kept = scores.slice(0, Math.max(1, scores.length - drop))
+  return round(sum(kept) / kept.length)
+}
+
+/**
+ * What one item contributes, in course units: how much of it is graded, what
+ * that part earned, and the item's lowest and highest possible final value.
+ */
+function contribution(a: Assessment, isPoints: boolean) {
+  if (!a.items?.length) {
+    if (a.score === null || a.weight <= 0) return { graded: 0, earned: 0, worst: 0, best: a.weight }
+    const value = isPoints ? a.score : (a.weight * a.score) / 100
+    return { graded: a.weight, earned: value, worst: value, best: value }
+  }
+  const counted = Math.max(1, a.items.length - (a.drop ?? 0))
+  // The category's value if every ungraded item scored `blank` percent.
+  const ifRest = (blank: number) =>
+    (a.weight * sum(a.items!.map((n) => n ?? blank).sort((x, y) => y - x).slice(0, counted))) / counted / 100
+  const done = a.items.filter((n) => n !== null).length
+  const graded = done === a.items.length ? a.weight : a.weight * Math.min(1, done / counted)
+  // Once every item is in, nothing is left to change.
+  const average = done === a.items.length ? (ifRest(0) / (a.weight || 1)) * 100 : categoryAverage(a.items, a.drop) ?? 0
+  return { graded, earned: (graded * average) / 100, worst: ifRest(0), best: ifRest(100) }
+}
+
 export function courseStats(course: Course, fallback: Grade[]) {
   const scale = courseScale(course, fallback)
   const isPoints = course.basis === 'points' && course.totalPoints > 0
@@ -53,10 +84,14 @@ export function courseStats(course: Course, fallback: Grade[]) {
   const toPercent = (units: number) => round((units / total) * 100)
 
   const listed = round(course.assessments.reduce((s, a) => s + a.weight, 0))
-  const graded = course.assessments.filter((a) => a.score !== null && a.weight > 0)
-  const gradedUnits = round(graded.reduce((s, a) => s + a.weight, 0))
-  const earned = round(graded.reduce((s, a) => s + (isPoints ? (a.score as number) : (a.weight * (a.score as number)) / 100), 0))
-  const remaining = Math.max(0, total - gradedUnits)
+  const parts = course.assessments.map((a) => contribution(a, isPoints))
+  const gradedUnits = sum(parts.map((p) => p.graded))
+  const earned = sum(parts.map((p) => p.earned))
+  const bonus = course.bonus ?? 0
+  const lowest = round(sum(parts.map((p) => p.worst)) + bonus)
+  // Weight not listed yet is still open.
+  const highest = round(sum(parts.map((p) => p.best)) + Math.max(0, total - listed) + bonus)
+  const open = round(highest - lowest)
 
   // `units` is a percent, or points for a points-based course, the same units as the scheme cutoffs.
   const outcome = (units: number | null): Outcome => {
@@ -73,9 +108,17 @@ export function courseStats(course: Course, fallback: Grade[]) {
     /** Both of these are percents of the whole course, whatever the basis. */
     totalWeight: toPercent(listed),
     gradedWeight: toPercent(gradedUnits),
-    current: fixed ?? outcome(gradedUnits > 0 ? (earned / gradedUnits) * total : null),
-    best: fixed ?? outcome(earned + remaining),
-    worst: fixed ?? outcome(earned),
+    current: fixed ?? outcome(gradedUnits > 0 ? (earned / gradedUnits) * total + bonus : null),
+    best: fixed ?? outcome(highest),
+    worst: fixed ?? outcome(lowest),
+    /**
+     * Average percent needed on everything left to reach each passing grade.
+     * 0 or less means it is already secured; over 100 needs extra credit.
+     */
+    needed: fixed || open <= 0 ? [] : scale
+      .filter((g) => g.min > 0)
+      .sort((a, b) => b.min - a.min)
+      .map((g) => ({ letter: g.letter, percent: round(((g.min - lowest) / open) * 100) })),
   }
 }
 
@@ -100,7 +143,7 @@ export function gpa(
   return { gpa: credits > 0 ? quality / credits : null, credits }
 }
 
-const SEASONS: Record<string, number> = { spring: 1, summer: 2, fall: 3 }
+const SEASONS: Record<string, number> = { spring: 1, summer: 2, fall: 3, winter: 4 }
 
 /** Sortable number for names like "Fall 2026"; later semesters rank higher. */
 export const semesterRank = (name: string) =>

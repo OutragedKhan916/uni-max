@@ -68,6 +68,7 @@ export default function CourseDrawer({ course, semester, onClose }: { course?: C
       basis: isPoints ? 'points' : 'percent', totalPoints: isPoints ? totalPoints : 100, scheme,
       finalLetter: scheme.some((g) => g.letter === form.finalLetter) ? form.finalLetter : '',
       assessments: course?.assessments ?? [],
+      bonus: course?.bonus,
     }
     update((d) => ({ ...d, courses: upsert(d.courses, next) }))
     discard()

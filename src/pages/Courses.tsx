@@ -1,15 +1,15 @@
 import { useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import CourseDrawer from '../components/CourseDrawer'
+import CourseGauge from '../components/CourseGauge'
 import { download, EmptyState, Field, PageHeader, Pagination, toCsv, useSlashFocus } from '../components/ui'
-import { courseStats, formatPercent, semesterRank } from '../lib/gpa'
+import { courseStats, semesterRank } from '../lib/gpa'
 import { useStore } from '../lib/store'
 
-const SIZE = 15
+const SIZE = 12
 export default function Courses() {
   const { data } = useStore()
   const { scale } = data.settings
-  const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const [query, setQuery] = useState('')
   const [semester, setSemester] = useState('')
@@ -61,34 +61,20 @@ export default function Courses() {
         </div>
       )}
 
-      <section className="panel">
-        <div className="table-scroll">
-          <table>
-            <caption className="sr-only">Courses</caption>
-            <thead>
-              <tr><th scope="col">Course</th><th scope="col">Semester</th><th scope="col">Credits</th><th scope="col">Current</th><th scope="col">Best</th><th scope="col">Worst</th></tr>
-            </thead>
-            <tbody>
-              {shown.slice((current - 1) * SIZE, current * SIZE).map((c) => {
-                const s = courseStats(c, scale)
-                return (
-                  <tr key={c.id} className="clickable" onClick={() => navigate(`/courses/${encodeURIComponent(c.id)}`)}>
-                    <td className="primary-cell">
-                      <Link to={`/courses/${encodeURIComponent(c.id)}`} onClick={(e) => e.stopPropagation()}>{c.code}</Link>
-                      {c.name && <span className="muted small block">{c.name}</span>}
-                    </td>
-                    <td>{c.semester}</td>
-                    <td className="num">{c.credits}</td>
-                    <td className="num">{s.current ? `${s.current.letter}${s.current.percent === null ? ' (final)' : ` · ${formatPercent(s.current.percent)}`}` : '—'}</td>
-                    <td className="num">{s.best?.letter ?? '—'}</td>
-                    <td className="num">{s.worst?.letter ?? '—'}</td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        </div>
-        {!shown.length && (data.courses.length ? (
+      {shown.length ? (
+        <ul className="course-grid">
+          {shown.slice((current - 1) * SIZE, current * SIZE).map((c) => (
+            <li key={c.id}>
+              <Link to={`/courses/${encodeURIComponent(c.id)}`}>
+                <CourseGauge course={c} title={c.code} />
+                <span className="muted small">{[c.name, c.semester].filter(Boolean).join(' · ')}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <section className="panel">
+        {data.courses.length ? (
           <EmptyState title="No matching courses" body="Nothing matches this search and filter.">
             <button className="btn" onClick={reset}>Clear all filters</button>
           </EmptyState>
@@ -96,8 +82,9 @@ export default function Courses() {
           <EmptyState title="Your courses go here" body="Add a course to record scores and see your GPA update.">
             <button className="btn primary" onClick={() => setParams({ new: '' })}>Add your first course</button>
           </EmptyState>
-        ))}
-      </section>
+        )}
+        </section>
+      )}
       <Pagination page={current} pages={pages} onPage={setPage} />
 
       {params.has('new') && <CourseDrawer semester={semester || undefined} onClose={() => setParams({}, { replace: true })} />}

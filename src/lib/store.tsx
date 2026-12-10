@@ -59,7 +59,11 @@ export function parseData(input: unknown): Data {
         name: str(a.name),
         weight: num(a.weight),
         score: typeof a.score === 'number' && Number.isFinite(a.score) ? a.score : null,
+        ...(Array.isArray(a.items) && a.items.length
+          ? { items: a.items.map((n) => (typeof n === 'number' && Number.isFinite(n) ? n : null)), drop: num(a.drop) }
+          : {}),
       })),
+      ...(num(c.bonus) ? { bonus: num(c.bonus) } : {}),
     })),
     tasks: raw.tasks.map(obj).map((t): Task => ({
       id: str(t.id) || newId(),
@@ -75,8 +79,10 @@ export function parseData(input: unknown): Data {
       currentSemester: str(s.currentSemester, base.settings.currentSemester),
       priorGpa: num(s.priorGpa),
       priorCredits: num(s.priorCredits),
+      transferCredits: num(s.transferCredits),
       scale: scale.length ? scale : base.settings.scale,
       googleClientId: str(s.googleClientId),
+      semesters: (Array.isArray(s.semesters) ? s.semesters : []).map((n) => str(n)).filter(Boolean),
     },
   }
 }

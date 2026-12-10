@@ -11,7 +11,7 @@ const precise = (value: number | null) => (value === null ? '—' : value.toFixe
 
 export default function GpaPage() {
   const { data } = useStore()
-  const { scale, priorGpa, priorCredits, currentSemester } = data.settings
+  const { scale, priorGpa, priorCredits, currentSemester, transferCredits = 0 } = data.settings
   const [params, setParams] = useSearchParams()
   const [adding, setAdding] = useState(false)
   const [editing, setEditing] = useState(false)
@@ -68,14 +68,14 @@ export default function GpaPage() {
           <div className="stat-wrap">
             <div className="panel stat-card">
               <h3>Before<br />{semester}</h3>
-              <div><span className="value">{progress.before.credits}</span><span className="caption">Hours</span></div>
+              <div><span className="value">{progress.before.credits + transferCredits}</span><span className="caption">Hours</span></div>
               <div><span className="value">{precise(progress.before.gpa)}</span><span className="caption">GPA</span></div>
             </div>
             <button className="btn quiet" onClick={() => setEditing(true)}>Edit earlier results</button>
           </div>
           <div className="panel stat-card after">
             <h3>After<br />{semester}</h3>
-            <div><span className="value">{progress.after.credits}</span><span className="caption">Hours</span></div>
+            <div><span className="value">{progress.after.credits + transferCredits}</span><span className="caption">Hours</span></div>
             <div><span className="value">{precise(progress.after.current)}</span><span className="caption">Current</span></div>
             <div className="range">
               <span className="value">{precise(progress.after.best)}</span>

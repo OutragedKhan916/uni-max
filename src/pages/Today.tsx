@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom'
 import { EmptyState, PageHeader } from '../components/ui'
 import { addDays, dueLabel, formatDay, todayKey, toKey } from '../lib/date'
 import { useCalendarEvents } from '../lib/google'
-import { formatGpa, gpa } from '../lib/gpa'
+import { courseStats, formatGpa, formatPercent, gpa } from '../lib/gpa'
 import { useStore } from '../lib/store'
 import { byDue } from '../lib/tasks'
 
@@ -21,15 +21,34 @@ export default function Today() {
   const dueSoon = open.filter((t) => t.due >= today && t.due <= week).length
 
   const tiles = [
-    { label: 'Cumulative GPA', value: formatGpa(total.gpa), note: `${total.credits} graded credits` },
-    { label: 'Semester GPA', value: formatGpa(term.gpa), note: settings.currentSemester },
-    { label: 'Due in 7 days', value: String(dueSoon), note: 'Open tasks' },
-    { label: 'Overdue', value: String(overdue), note: 'Open tasks' },
+    { label: 'Cumulative GPA', value: formatGpa(total.gpa), note: `${total.credits} graded credits${settings.transferCredits ? ` + ${settings.transferCredits} transfer` : ''}`, state: '' },
+    { label: 'Credits this semester', value: String(semester.reduce((sum, c) => sum + c.credits, 0)), note: `${semester.length} courses`, state: '' },
+    { label: 'Due in 7 days', value: String(dueSoon), note: 'Open tasks', state: '' },
+    { label: 'Overdue', value: String(overdue), note: overdue ? '! Needs attention' : '✓ All caught up', state: overdue ? 'alert' : 'ok' },
   ]
+
+  const days = Array.from({ length: 14 }, (_, i) => {
+    const date = addDays(new Date(), i)
+    const key = toKey(date)
+    return { key, date: date.getDate(), count: open.filter((t) => t.due === key).length }
+  })
+  const busiest = Math.max(...days.map((d) => d.count))
+
+  const byCourse = [...courses.map((c) => ({ id: c.id, label: c.code })), { id: '', label: 'No course' }]
+    .map((c) => ({ ...c, count: open.filter((t) => (courses.some((x) => x.id === t.courseId) ? t.courseId : '') === c.id).length }))
+    .filter((c) => c.count)
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 5)
+
+  const ranked = semester
+    .map((c) => ({ course: c, result: courseStats(c, settings.scale).current }))
+    .sort((a, b) => (b.result?.percent ?? -1) - (a.result?.percent ?? -1))
+
+  const maxGpa = Math.max(1, ...settings.scale.map((g) => g.points))
 
   return (
     <>
-      <PageHeader title="Today" description={new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })} />
+      <PageHeader title="Dashboard" description={new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })} />
       {!courses.length && !tasks.length && (
         <section className="panel">
           <EmptyState title="Set up your semester" body="Add your courses to track grades and GPA, then add the work that is due.">
@@ -38,17 +57,76 @@ export default function Today() {
           </EmptyState>
         </section>
       )}
-      <dl className="tiles">
-        {tiles.map((t) => (
-          <div key={t.label} className="panel tile">
-            <dt>{t.label}</dt>
-            <dd className="value">{t.value}</dd>
-            <dd className="muted small">{t.note}</dd>
+      <div className="dash">
+        <section className="panel dash-wide" aria-labelledby="due-chart">
+          <h2 id="due-chart" className="dash-title">Due in the next 14 days</h2>
+          <ol className="bars">
+            {days.map((d) => (
+              <li key={d.key} title={`${formatDay(d.key)}: ${d.count} due`}>
+                <span className="bar-track">
+                  {d.count > 0 && <span className="bar" style={{ height: `${(d.count / busiest) * 80}%` }}><b>{d.count}</b></span>}
+                </span>
+                <span aria-hidden="true">{d.date}</span>
+                <span className="sr-only">{formatDay(d.key)}: {d.count} due</span>
+              </li>
+            ))}
+          </ol>
+        </section>
+
+        <section className="panel dash-narrow" aria-labelledby="by-course">
+          <h2 id="by-course" className="dash-title">Open tasks by course</h2>
+          {byCourse.length ? (
+            <ul className="meters">
+              {byCourse.map((c) => (
+                <li key={c.id}>
+                  <span>{c.label}</span><b>{c.count}</b>
+                  <i style={{ width: `${(c.count / byCourse[0].count) * 100}%` }} />
+                </li>
+              ))}
+            </ul>
+          ) : <p className="muted small pad">No open tasks.</p>}
+        </section>
+
+        <dl className="dash-tiles">
+          {tiles.map((t) => (
+            <div key={t.label} className={`panel stat ${t.state}`}>
+              <dt>{t.label}</dt>
+              <dd className="value">{t.value}</dd>
+              <dd className="muted small">{t.note}</dd>
+            </div>
+          ))}
+        </dl>
+
+        <section className="panel dash-third" aria-labelledby="term-gpa">
+          <h2 id="term-gpa" className="dash-title">Semester GPA</h2>
+          <div className="dial">
+            <svg viewBox="0 0 120 66" aria-hidden="true">
+              <path d="M10 60a50 50 0 0 1 100 0" />
+              {term.gpa !== null && term.gpa > 0 && (
+                <path className="fill" d="M10 60a50 50 0 0 1 100 0" pathLength="100" strokeDasharray={`${Math.min(100, (term.gpa / maxGpa) * 100)} 100`} />
+              )}
+            </svg>
+            <p className="value">{formatGpa(term.gpa)}</p>
+            <p className="muted small">out of {maxGpa.toFixed(1)} · {settings.currentSemester}</p>
           </div>
-        ))}
-      </dl>
-      <div className="columns">
-        <section className="panel" aria-labelledby="next-tasks">
+        </section>
+
+        <section className="panel dash-third" aria-labelledby="ranking">
+          <h2 id="ranking" className="dash-title">Course standings</h2>
+          {ranked.length ? (
+            <ol className="meters">
+              {ranked.map(({ course, result }) => (
+                <li key={course.id}>
+                  <Link to={`/courses/${encodeURIComponent(course.id)}`}>{course.code}</Link>
+                  <b>{result ? `${result.percent === null ? '' : `${formatPercent(result.percent)} · `}${result.letter}` : '—'}</b>
+                  <i style={{ width: `${Math.min(100, result?.percent ?? 0)}%` }} />
+                </li>
+              ))}
+            </ol>
+          ) : <p className="muted small pad">No courses this semester.</p>}
+        </section>
+
+        <section className="panel dash-half" aria-labelledby="next-tasks">
           <div className="panel-head"><h2 id="next-tasks">Next up</h2><Link to="/tasks">View all tasks</Link></div>
           {open.length ? (
             <ul className="rows">
@@ -65,7 +143,7 @@ export default function Today() {
             <EmptyState title={tasks.length ? 'Nothing left to do' : 'No tasks yet'} body="New tasks show up here, soonest first."><Link className="btn" to="/tasks?new">Create a task</Link></EmptyState>
           )}
         </section>
-        <section className="panel" aria-labelledby="next-events" aria-busy={loading}>
+        <section className="panel dash-half" aria-labelledby="next-events" aria-busy={loading}>
           <div className="panel-head"><h2 id="next-events">Calendar, next 7 days</h2><Link to="/calendar">Open calendar</Link></div>
           {!google.connected ? (
             <EmptyState title="Calendar not connected" body="Connect Google Calendar to see classes and events beside your work.">

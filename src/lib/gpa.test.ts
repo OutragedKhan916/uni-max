@@ -37,9 +37,39 @@ describe('courseStats', () => {
     assert.equal(s.best?.letter, 'A')
     assert.equal(s.worst?.letter, 'F')
   })
+  it('finds the average needed on the rest for each grade', () => {
+    const { needed } = courseStats(course([a(50, 80), a(50, null)]), scale)
+    assert.deepEqual(needed[0], { letter: 'A', percent: 106 })
+    assert.deepEqual(needed.find((n) => n.letter === 'B'), { letter: 'B', percent: 86 })
+    assert.equal(needed.some((n) => n.letter === 'F'), false)
+  })
+  it('needs nothing once everything is graded', () => {
+    assert.deepEqual(courseStats(course([a(100, 80)]), scale).needed, [])
+  })
   it('lets the official letter override scores', () => {
     const s = courseStats(course([a(100, 20)], { finalLetter: 'B+' }), scale)
     assert.deepEqual([s.current?.points, s.best?.points, s.worst?.points], [3.3, 3.3, 3.3])
+  })
+})
+
+describe('categories and bonus', () => {
+  const quizzes = (items: (number | null)[], drop: number): Assessment => ({ id: 'q', name: 'Quizzes', weight: 100, score: null, items, drop })
+  it('drops the lowest grades', () => {
+    const s = courseStats(course([quizzes([100, 90, 20], 1)]), scale)
+    assert.equal(s.current?.percent, 95)
+    assert.equal(s.worst?.percent, 95)
+    assert.equal(s.gradedWeight, 100)
+  })
+  it('projects a partly graded category', () => {
+    const s = courseStats(course([quizzes([80, 60, null, null], 1)]), scale)
+    assert.equal(s.current?.percent, 80)
+    assert.equal(s.best?.percent, 93.333333)
+    assert.equal(s.worst?.percent, 46.666667)
+  })
+  it('adds bonus to every projection', () => {
+    const s = courseStats(course([a(50, 80), a(50, null)], { bonus: 2 }), scale)
+    assert.deepEqual([s.current?.percent, s.best?.percent, s.worst?.percent], [82, 92, 42])
+    assert.equal(s.needed.find((n) => n.letter === 'B')?.percent, 82)
   })
 })
 
